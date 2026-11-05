@@ -1,17 +1,15 @@
 """
 Author: Trey Simmons
 Created: 3/17/26
-Date of Last Edit: 10/7/26
+Date of Last Edit: 11/4/26
 Edits: 
+Changed the db save system so that only items and groups that have been altered are saved to the database.(needs additional testing)
 Bugs: 
-Found bug where item widgets would stop rendering if user scrolled down far enough, it was due to the frame size limitations 
-(seemed to be around 30,000 pixels down). Changed the item widgets to be managed as canvas windows rather than being placed in the frame directly.
-confirmed can scroll all the way to the bottom using 2000 images.
-
-Refactor: Removed old code snippets (commented out) related to the cvs data base
-
-
-
+The setDataBaseDirect and setImageFolder tool bar option was not updated to work with the new database structure, fixed.
+fixed database label loading bug, also re-structured labels db into three separate tables for subjects, creators, and tags
+fixed bug where already existing items were not being properly updated in the database
+changed the naming of saved item files to add subjects, creators, and tags. This does not currently check if the name is longer 
+than 255.
 """
 
 import bisect
@@ -20,8 +18,6 @@ from tkinter import dnd
 from tkinter import ttk
 from tkinter import filedialog
 from tkinter import messagebox
-#from turtle import pos
-#from xxlimited import new
 from PIL import Image, ImageTk
 from sympy import root
 import LabelerDataBase as DB
@@ -92,7 +88,7 @@ class sortPage:
         #file options
         self.FileMenu = tk.Menu(self.MenuBar, tearoff=0)
         self.FileMenu.add_command(label="Open Image Folder", command=self.setImageFolder) 
-        self.FileMenu.add_command(label="Set Save Folder", command=self.setSaveFolder)
+        #self.FileMenu.add_command(label="Set Save Folder", command=self.setSaveFolder)
         self.FileMenu.add_command(label="Set Database Folder", command=self.setDataBaseFolder)
         self.MenuBar.add_cascade(label="File", menu=self.FileMenu)
 
@@ -126,7 +122,6 @@ class sortPage:
 
         #create right/child frame
         self.RightFrame = tk.Frame(MainPage, width=1200, height=500)
-        #self.RightFrame.pack(side="right", fill="both", expand=True)
         self.RightFrame.grid(row=0, column=1, sticky="NSEW")
 
         self.RightFrame.columnconfigure(0, weight=1)
@@ -305,18 +300,19 @@ class sortPage:
             if(messagebox.askyesno(title="Commit Sorted Data?", message="Would you like to commit sorted data before changing the image folder?")):
                 self.commitGroups()
 
-        #prompt and set the old directory
+        #prompt and set the old directory(image folder)
         self.DirectoriesObj.setOldDataDirect()
 
         #Create new root group and populate it
-        self.RootGroup = LB.initializeGroupTree(directoryObj = self.DirectoriesObj, DB=self.DataBaseObj)
+        self.RootGroup = LB.Group(DB=self.DataBaseObj, directoryObj=self.DirectoriesObj)
+        self.RootGroup.initializeGroupTree()
         self.parentGroup = self.RootGroup
 
         self.populateLeft()
         self.populateRight()
-    
+    """
     def setSaveFolder(self)->None:
-        self.DirectoriesObj.setNewDataDirect()
+        self.DirectoriesObj.setNewDataDirect()"""
 
     def setDataBaseFolder(self)->None:
         if(messagebox.askyesno(title="Commit Sorted Data?", message="Would you like to commit sorted data before changing the database?")):
@@ -325,7 +321,9 @@ class sortPage:
         self.DataBaseObj.setDataBaseDirect()
 
         #Create new root group and populate it
-        self.RootGroup = LB.initializeGroupTree(directoryObj = self.DirectoriesObj, DB=self.DataBaseObj)
+        self.RootGroup = LB.Group(DB=self.DataBaseObj, directoryObj=self.DirectoriesObj)
+        self.RootGroup.initializeGroupTree()
+
         self.parentGroup = self.RootGroup
         
         self.populateLeft()
@@ -340,9 +338,6 @@ class sortPage:
             self.MainPage.destroy()
 
 
-
-
-                
 
 
 
@@ -616,16 +611,6 @@ class GroupWidget(tk.Frame):
         else:
             self.LabelsWidget["text"] = "Root Group"
 
-    #adjusts the minItemIndex to better fit the widget list
-    #ex: if minItemIndex is 3, maxItemWidgets = 5, and the last index of the item list is 5, then set minItemIndex to 0
-    #so that the entire widget list is shown
-    #def adjustMinItem(self)-> None:
-    #    adjustment: int = (len(self.Group.items) -1) - (self.minItemIndex + self.maxItemWidgets -1)
-
-    #    if(adjustment < 0):
-    #        self.minItemIndex += adjustment
-    #        if(self.minItemIndex < 0):
-    #            self.minItemIndex = 0
         
         
 

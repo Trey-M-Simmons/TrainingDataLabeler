@@ -99,14 +99,18 @@ class LabelerDataBase:
                         )''')
             conn.commit()
 
-    def createLabelTable(self)->None:
+    def createLabelTables(self)->None:
         with sqlite3.connect(self.sortedDBDirect) as conn:
             cursor = conn.cursor()
-            cursor.execute('''CREATE TABLE IF NOT EXISTS labels (
-                            subjects TEXT UNIQUE,
-                            creators TEXT UNIQUE,
-                            tags TEXT UNIQUE
+            cursor.execute('''CREATE TABLE IF NOT EXISTS subjectLabels (
+                                subjects TEXT UNIQUE
                         )''')
+            cursor.execute('''CREATE TABLE IF NOT EXISTS creatorLabels (
+                                creators TEXT UNIQUE
+                                    )''')
+            cursor.execute('''CREATE TABLE IF NOT EXISTS tagLabels (
+                                tags TEXT UNIQUE
+                                    )''')
             conn.commit()
 
     def createDatabase(self)->None:
@@ -115,10 +119,10 @@ class LabelerDataBase:
         #create tables
         self.createGroupTable()
         self.createItemTable()
-        self.createLabelTable()
+        self.createLabelTables()
 
-    def writeItemFile(self, itemObj)->None:
-        newFileName = f"{itemObj.itemNum}{itemObj.fileType}"
+    def writeItemFile(self, itemObj, newFileName)->None:
+        print(f"Writing item file: {newFileName}")
 
         oldFullPath = itemObj.directory + itemObj.fileName
         newFullPath = self.sortedFolderDirect + newFileName
@@ -136,6 +140,7 @@ class LabelerDataBase:
             print(f"Failed to find file: {oldFullPath}")
 
     def writeItems(self, groupObj)->None:
+        baseFileName = "_".join(groupObj.subjects) + "_" + "_".join(groupObj.creator) + "_" + "_".join(groupObj.tags) + "_"
         with sqlite3.connect(self.sortedDBDirect) as conn:
             #get the current maximum item number for the group
             cursor = conn.cursor()
@@ -145,29 +150,39 @@ class LabelerDataBase:
                 currItemNum = 0
 
             for item in groupObj.items:
+                #if the item has not been altered, skip it
+                if(item.alteredFlag == False):
+                    continue
+
+                newFileName = ""
+                
                 #if the item is new and not in the database yet, insert, otherwise update
                 if(item.itemNum == -1):
                     currItemNum += 1
                     item.itemNum = currItemNum
+
+                    newFileName = baseFileName + str(item.itemNum) + item.fileType
                     
                     cursor.execute('''INSERT INTO items (itemNum, groupNum, fileName)
                                     VALUES (?, ?, ?)''',
                                     (item.itemNum,
                                     groupObj.groupNum,
-                                    str(item.itemNum) + item.fileType))
+                                    newFileName))
                 else:
+                    newFileName = baseFileName + str(item.itemNum) + item.fileType
                     cursor.execute('''UPDATE items SET groupNum = ?, fileName = ? 
                                     WHERE itemNum = ?''',
                                     (groupObj.groupNum,
-                                    item.fileName,
-                                    str(item.itemNum) + item.fileType))
+                                    newFileName,
+                                    item.itemNum))
 
                 #write the item file to the sorted folder
-                self.writeItemFile(item)
+                self.writeItemFile(item, newFileName)
             conn.commit()
 
 
     def writeSingleGroup(self, groupObj, parentNum)->None:
+        print(f"Writing single group: {groupObj.groupNum}")
         with sqlite3.connect(self.sortedDBDirect) as conn:
             cursor = conn.cursor()
             cursor.execute('''INSERT OR REPLACE INTO groups (groupNum, parentNum, subjects, creators, tags, pg)
@@ -180,8 +195,6 @@ class LabelerDataBase:
                             groupObj.page))
             conn.commit()
 
-        self.writeItems(groupObj=groupObj)
-
     #recursively sets the group numbers for the parent group and its child groups, that do not already have them
     def traverseTree(self, ParentGroup, currGroupNum)-> int:
 
@@ -190,13 +203,17 @@ class LabelerDataBase:
         parentNum = ParentGroup.groupNum
 
         for Child in ParentGroup.childGroups:
-            #assign the current group number to the parent group
+            #assign a group num if the child does not already have one
             if(Child.groupNum == -1):
                 currGroupNum += 1
                 Child.groupNum = currGroupNum
 
-            #write parent to DB, in the future, check for change flag before writing
-            self.writeSingleGroup(groupObj=Child, parentNum=parentNum)
+            #write parent to DB, check for change flag before writing
+            if(Child.alteredFlag == True):
+                self.writeSingleGroup(groupObj=Child, parentNum=parentNum)
+
+            #write the items, this func does its own altered item flag check
+            self.writeItems(groupObj=Child)
 
             currGroupNum = self.traverseTree(ParentGroup=Child, currGroupNum=currGroupNum)
             
@@ -221,11 +238,11 @@ class LabelerDataBase:
             cursor = conn.cursor()
 
             for subject in labelsObj.subjectLabels:
-                cursor.execute("INSERT INTO labels (subjects) VALUES (?) ON CONFLICT(subjects) DO NOTHING", (subject,))
+                cursor.execute("INSERT INTO subjectLabels (subjects) VALUES (?) ON CONFLICT(subjects) DO NOTHING", (subject,))
             for creator in labelsObj.creatorLabels:
-                cursor.execute("INSERT INTO labels (creators) VALUES (?) ON CONFLICT(creators) DO NOTHING", (creator,))
+                cursor.execute("INSERT INTO creatorLabels (creators) VALUES (?) ON CONFLICT(creators) DO NOTHING", (creator,))
             for tag in labelsObj.tagLabels:
-                cursor.execute("INSERT INTO labels (tags) VALUES (?) ON CONFLICT(tags) DO NOTHING", (tag,))
+                cursor.execute("INSERT INTO tagLabels (tags) VALUES (?) ON CONFLICT(tags) DO NOTHING", (tag,))
             conn.commit()
 
     def setItems(self, groupObj)-> None:
@@ -243,7 +260,10 @@ class LabelerDataBase:
                 groupNum = groupNum
                 fileName = itemRow[1]
 
-                items.append(LB.Item(fileName=fileName, directory=self.sortedFolderDirect, itemNum=itemNum))
+                newItem = LB.Item(fileName=fileName, directory=self.sortedFolderDirect, itemNum=itemNum)
+                newItem.alteredFlag = False #signals that this item does not yet need to be written to the database
+
+                items.append(newItem)
 
         return items
 
@@ -258,13 +278,13 @@ class LabelerDataBase:
 
             for groupRow in cursor:
                 groupNum = groupRow[0]
-                parentNum = groupRow[1]
                 subjects = [] if groupRow[2] is None else groupRow[2].split(" ")
                 creators = [] if groupRow[3] is None else groupRow[3].split(" ")
                 tags = [] if groupRow[4] is None else groupRow[4].split(" ")
                 pg = groupRow[5]
 
                 group = LB.Group(DB=self, items=None, subjects=subjects, creator=creators, collection=-1, tags=tags, page=pg, parent=parentGroup, groupNum=groupNum)
+                group.alteredFlag = False #signals that this group does not yet need to be written to the database
                 self.setItems(group)
                 childGroups.append(group)
 
@@ -273,16 +293,17 @@ class LabelerDataBase:
     def loadLabels(self, LabelsObj)-> None:
         with sqlite3.connect(self.sortedDBDirect) as conn:
             cursor = conn.cursor()
-            cursor.execute("SELECT subjects FROM labels")
+            cursor.execute("SELECT subjects FROM subjectLabels")
             for subject in cursor:
-                LabelsObj.subjectLabels.append(subject[1])
+                print(subject)
+                LabelsObj.subjectLabels.append(subject[0])
         
-            cursor.execute("SELECT creators FROM labels") 
+            cursor.execute("SELECT creators FROM creatorLabels") 
             for creator in cursor:
-                LabelsObj.creatorLabels.append(creator[1])
+                LabelsObj.creatorLabels.append(creator[0])
         
-            cursor.execute("SELECT tags FROM labels")
+            cursor.execute("SELECT tags FROM tagLabels")
             for tag in cursor:
-                LabelsObj.tagLabels.append(tag[1])
+                LabelsObj.tagLabels.append(tag[0])
 
 
