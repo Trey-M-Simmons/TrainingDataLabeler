@@ -140,6 +140,8 @@ class Item:
         self.itemWidth: int = None
         self.itemHeight: int = None
 
+        self.alteredFlag: bool = True
+
 
     def getIMG(self):
         #if the item has not been rendered yet then do so
@@ -150,14 +152,15 @@ class Item:
             newWidth = int(self.IMG.size[0] * heightAdjuPerc)
             self.IMG = self.IMG.resize((newWidth, self.maxItemHeight), Image.Resampling.LANCZOS)
 
-            #self.IMG.thumbnail((self.maxItemWidth, self.maxItemHeight), Image.Resampling.LANCZOS) 
-
             self.IMG = ImageTk.PhotoImage(self.IMG)
 
         return self.IMG
 
     def getHeight(self):
         return self.maxItemHeight
+
+    def markAltered(self)-> None:
+        self.alteredFlag = True
 
 #A group is a node of a tree where each group holds a list of items and a list of child groups
 class Group:
@@ -186,8 +189,14 @@ class Group:
         
         #keeps track of directories
         self.directs = directoryObj
+
         #data base object
         self.DB = DB
+
+        #flag is TRUE if this group has been changed/needs to be written to the DB
+        self.alteredFlag: bool = True
+
+
         
         
     
@@ -221,20 +230,25 @@ class Group:
     def addLabeler(self, labelList, newLabel)-> None:
         if(newLabel not in labelList):
             labelList.append(newLabel)
+        self.markAltered()
     
     def addCreatorLabel(self, newLabel)-> None:
         self.addLabeler(self.creator, newLabel)
+
     
     def addSubjectLabel(self, newLabel)-> None:
         self.addLabeler(self.subjects, newLabel)
 
+
     def addTagLabel(self, newLabel)-> None:
         self.addLabeler(self.tags, newLabel)
+
 
         ###### remove label ######
     def removeLabeler(self, labelList, label)-> None:
         if(label in labelList):
             labelList.remove(label)
+            self.markAltered()
 
     def removeCreatorLabel(self, label)-> None:
         self.removeLabeler(self.creator, label)
@@ -258,22 +272,29 @@ class Group:
             self.items.append(Item(fileName=file, directory=directory))
         
     def giveToChild(self, itemIndex, childIndex)-> None:
+        item = self.items[itemIndex]
+        item.markAltered()
         #add item to the childs item list
-        self.childGroups[childIndex].items.append(self.items[itemIndex])
-        self.items.remove(self.items[itemIndex]) #remove from parent item list
+        self.childGroups[childIndex].items.append(item)
+        self.items.remove(item) #remove from parent item list
 
     def giveToParent(self, itemIndex)-> None:
         if(self.parent != None):
-            self.parent.items.append(self.items[itemIndex])
-            self.items.pop(itemIndex)
+            item = self.items[itemIndex]
+            item.markAltered()
+
+            self.parent.items.append(item)
+            self.items.remove(item)
 
     def addItem(self, item)-> None:
         if(item not in self.items):
             self.items.append(item)
+            item.markAltered()
 
     def removeItem(self, item)-> None:
         if (item in self.items):
             self.items.remove(item)
+            item.markAltered()
 
     def addItemInFrontOf(self, item, newItem)-> None:
         if(item != newItem):#if the two items are the same, do nothing
@@ -282,10 +303,20 @@ class Group:
                 if(newItem in self.items):
                     self.removeItem(newItem)
                 self.items.insert(self.items.index(item), newItem)
+                newItem.markAltered()
             else: #fallback
                 self.addItem(newItem)
     
     ######## Other #########
+
+    #flags that this must be re-written to the database
+    def markAltered(self)-> None:
+        self.alteredFlag = True
+
+    #flags that all items in this group must be re-written to the database
+    def markItemsAltered(self)-> None:
+        for item in self.items:
+            item.alteredFlag = True
     
     #mainly used for debug purposes
     def printGroupTree(self, row: int = 0)-> None:
