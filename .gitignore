@@ -7,6 +7,8 @@ other/
 __pycache__/
 *.py[codz]
 *$py.class
+SortedData/
+*.csv
 
 # C extensions
 *.so
