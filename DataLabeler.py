@@ -3,13 +3,8 @@ Author: Trey Simmons
 Created: 3/17/26
 Date of Last Edit: 11/4/26
 Edits: 
-Changed the db save system so that only items and groups that have been altered are saved to the database.(needs additional testing)
-Bugs: 
-The setDataBaseDirect and setImageFolder tool bar option was not updated to work with the new database structure, fixed.
-fixed database label loading bug, also re-structured labels db into three separate tables for subjects, creators, and tags
-fixed bug where already existing items were not being properly updated in the database
-changed the naming of saved item files to add subjects, creators, and tags. This does not currently check if the name is longer 
-than 255.
+Removed sympy import, no longer used
+Bugs:
 """
 
 import bisect
@@ -19,7 +14,6 @@ from tkinter import ttk
 from tkinter import filedialog
 from tkinter import messagebox
 from PIL import Image, ImageTk
-from sympy import root
 import LabelerDataBase as DB
 import LabelerBackend as LB
 import pandas as pd
