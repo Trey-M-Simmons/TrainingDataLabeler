@@ -1,7 +1,6 @@
 from pathlib import Path
 from tkinter import filedialog
 from tkinter import messagebox
-import pandas as pd
 import os
 import PIL
 import copy

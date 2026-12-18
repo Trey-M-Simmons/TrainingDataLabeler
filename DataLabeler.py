@@ -1,9 +1,9 @@
 """
 Author: Trey Simmons
 Created: 3/17/26
-Date of Last Edit: 11/4/26
+Date of Last Edit: 12/16/26
 Edits: 
-Removed sympy import, no longer used
+Removed pandas import in backend
 Bugs:
 """
 
@@ -13,22 +13,20 @@ from tkinter import dnd
 from tkinter import ttk
 from tkinter import filedialog
 from tkinter import messagebox
+import customtkinter as ctk
 from PIL import Image, ImageTk
 import LabelerDataBase as DB
 import LabelerBackend as LB
-import pandas as pd
 import os
 
 def main():
-    MainPage = tk.Tk()
+    #MainPage = tk.Tk()
+    MainPage = ctk.CTk()
     LabelsObj = None
     DataBaseObj = DB.LabelerDataBase()
     DirectoriesObj = LB.Directories()
 
     SORT(MainPage, LabelsObj, DirectoriesObj, DataBaseObj)
-
-
-
 
 ######################### SORTING SECTION ###########################
 def SORT(MainPage, LabelsObj: LB.Labels, DirectoriesObj: LB.Directories, DataBaseObj: DB.LabelerDataBase)->None:
@@ -65,6 +63,7 @@ class sortPage:
         self.LabelsObj = LabelsObj
         self.parentGroup = rootGroup
         self.RootGroup = rootGroup
+        self.shownParentGroup = rootGroup #group that is currently shown on the left side of the UI
         self.ParentGroupWidget : GroupWidget = None
         self.ChildGroupWidgets = []
         self.SelectedChildWidget : GroupWidget = None
@@ -82,7 +81,6 @@ class sortPage:
         #file options
         self.FileMenu = tk.Menu(self.MenuBar, tearoff=0)
         self.FileMenu.add_command(label="Open Image Folder", command=self.setImageFolder) 
-        #self.FileMenu.add_command(label="Set Save Folder", command=self.setSaveFolder)
         self.FileMenu.add_command(label="Set Database Folder", command=self.setDataBaseFolder)
         self.MenuBar.add_cascade(label="File", menu=self.FileMenu)
 
@@ -101,19 +99,37 @@ class sortPage:
         #catch for user clicking close window
         MainPage.protocol("WM_DELETE_WINDOW", self.onClose)
 
-        #create left/parent frame
+        ####### create left/parent frame ######
         self.LeftFrame = tk.Frame(MainPage, width=900, height=500)  #outer most frame
-        #self.LeftFrame.pack(side="left", fill="both", expand=True)
         self.LeftFrame.grid(row=0, column=0, sticky="NSEW")
         
         self.LeftFrame.columnconfigure(0, weight=1)
         self.LeftFrame.rowconfigure(0, weight=0)
-        self.LeftFrame.rowconfigure(1, weight=1)
+        self.LeftFrame.rowconfigure(1, weight=0)
+        self.LeftFrame.rowconfigure(2, weight=1)#the parent group widget will expand to fill the width 
         
         self.SortGroupAbove = tk.Button(self.LeftFrame, text="Back")
-        self.SortGroupAbove.grid(row=0, column=0, pady=33, padx=10)
+        self.SortGroupAbove.grid(row=0, column=0, pady=0, padx=10)
         self.SortGroupAbove.bind("<Button-1>", self.sortParentGroup)
 
+        #used to quick swap between the current parent group and the root group
+        self.rootGroupSwitchVar = ctk.BooleanVar(value=False)#true if the switch is on root
+        self.RootGroupSwitch = ctk.CTkSwitch(self.LeftFrame, 
+                                            text="Click to Swap to Your Open Image Folder", 
+                                            command=self.toggleRootGroup, 
+                                            variable=self.rootGroupSwitchVar,
+                                            onvalue=True,
+                                            fg_color="white",
+                                            offvalue=False,
+                                            progress_color="lightblue",
+                                            text_color="black",
+                                            button_color="gray",
+                                            button_hover_color="gray")
+        
+        self.RootGroupSwitch.grid(row=1, column=0, pady=0, padx=10)
+        #######################################
+
+        ####### create right/child frame ######
         #create right/child frame
         self.RightFrame = tk.Frame(MainPage, width=1200, height=500)
         self.RightFrame.grid(row=0, column=1, sticky="NSEW")
@@ -145,15 +161,18 @@ class sortPage:
     #populate the left side of the GUI with a GroupWidget of the parent group and its item widgets
     def populateLeft(self)->None:
         if(self.ParentGroupWidget == None):
-            self.ParentGroupWidget = GroupWidget(ParentWidget=self.LeftFrame, Group=self.parentGroup, LabelsObj=self.LabelsObj, maxItemHeight=900, maxItemWidth=900)
-            self.ParentGroupWidget.grid(row=1, column=0, sticky="nsew")
+            self.ParentGroupWidget = GroupWidget(ParentWidget=self.LeftFrame, Group=self.shownParentGroup, LabelsObj=self.LabelsObj, maxItemHeight=900, maxItemWidth=900)
+            self.ParentGroupWidget.grid(row=2, column=0, sticky="nsew")
         else:
-            if(self.ParentGroupWidget.Group != self.parentGroup):#if the parent group has changed, delete old widgets
+            if(self.ParentGroupWidget.Group != self.shownParentGroup):#if the parent group has changed, delete old widgets
                 self.ParentGroupWidget.deleteItemWidgets()
-                self.ParentGroupWidget.Group = self.parentGroup
+                self.ParentGroupWidget.Group = self.shownParentGroup
 
             self.ParentGroupWidget.setLabelText()
             self.ParentGroupWidget.setItemWidgets()
+
+        #update button visibility
+        self.hideShowOnRoot()
             
     #set the item widgets of the parent group widget
     def updateLeft(self)->None:
@@ -223,6 +242,15 @@ class sortPage:
         #reset selected
         self.SelectedChildWidget = None
 
+    #hides or shows the back button and quick root group swap switch based on whether the current parent group is the root group
+    def hideShowOnRoot(self)->None:
+        if (self.parentGroup == self.RootGroup):
+            self.SortGroupAbove.grid_remove()
+            self.RootGroupSwitch.grid_remove()
+        else:
+            self.SortGroupAbove.grid()
+            self.RootGroupSwitch.grid()
+
     ######### User Interaction Functions ########
 
     #selects a child widget and highlights it, while unhighlighting the previously selected child widget
@@ -254,8 +282,22 @@ class sortPage:
             #sets the current parent group to the parent of the current parent
             #essentially going "up" one level in the tree
             self.parentGroup = self.parentGroup.parent
+            #if we have moved up to the root group, update the shown parent group accordingly
+            #stops a "soft lock" where the incorrect group is shown and since the quick swap disappears when at the root, ensures the correct group is displayed
+            if(self.parentGroup == self.RootGroup):
+                self.shownParentGroup = self.RootGroup
             self.populateLeft()
             self.populateRight()
+
+    #swaps the shown parent group on the left between the root group and the current parent group
+    def toggleRootGroup(self)->None:
+        if(self.rootGroupSwitchVar.get()):
+            self.shownParentGroup = self.RootGroup
+            self.RootGroupSwitch.configure(text="Swap to Current Group")
+        else:
+            self.shownParentGroup = self.parentGroup
+            self.RootGroupSwitch.configure(text="Swap to Open Folder")
+        self.populateLeft()
 
     #create new child button
     def CreateChildGroup(self, event)->None:
@@ -273,6 +315,7 @@ class sortPage:
         
         #reset GUI to the root group, and reload the root groups children
         self.parentGroup = self.RootGroup
+        self.shownParentGroup = self.RootGroup
         self.RootGroup.childrenLoaded = False
         self.RootGroup.childGroups = []
         self.RootGroup.loadGroupChildren()
@@ -301,6 +344,7 @@ class sortPage:
         self.RootGroup = LB.Group(DB=self.DataBaseObj, directoryObj=self.DirectoriesObj)
         self.RootGroup.initializeGroupTree()
         self.parentGroup = self.RootGroup
+        self.shownParentGroup = self.RootGroup
 
         self.populateLeft()
         self.populateRight()
@@ -319,7 +363,8 @@ class sortPage:
         self.RootGroup.initializeGroupTree()
 
         self.parentGroup = self.RootGroup
-        
+        self.shownParentGroup = self.RootGroup
+
         self.populateLeft()
         self.populateRight()
 

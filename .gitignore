@@ -3,12 +3,14 @@ DataBase/
 Testimgs/
 Testimgs_restore/
 other/
+SortedData/
+*.csv
+.TDL_Venv/
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
 *$py.class
-SortedData/
-*.csv
+
 
 # C extensions
 *.so
